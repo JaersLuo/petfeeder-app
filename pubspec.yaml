@@ -1,7 +1,7 @@
 name: petfeeder_app
 description: "PetFeeder 宠物定时喂食器手机 App（课设演示客户端，与固件 v1.5 同源 MQTT 协议）"
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.5.4

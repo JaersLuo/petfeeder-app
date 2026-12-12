@@ -153,8 +153,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   children: [
                     Row(
                       children: [
-                        Neu.label('MQTT over TCP · 直连 1883'),
-                        const Spacer(),
+                        Expanded(child: Neu.label('MQTT over TCP · 直连 1883')),
+                        const SizedBox(width: 8),
                         NeuPill(text: m.statusText, dotColor: dotColor),
                       ],
                     ),

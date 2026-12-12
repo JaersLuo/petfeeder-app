@@ -103,9 +103,11 @@ List<BoxShadow> neuRaised({bool small = false}) => [
     ];
 
 /// 凹陷双内阴影 painter（等效 CSS inset box-shadow，真机柔和无硬边）。
-/// 原理：先铺与背景同色的本体，再在圆角裁剪内叠两条"边缘→中心"的线性渐变：
-/// 左上叠暗影（灰，向内衰减）、右下叠高光（白，向内衰减），形成内凹材质。
-/// 不用 drawShadow（物理投影在真机会渲染成硬边灰块+白条）。
+/// 原理：铺同色本体后，在圆角裁剪内沿**四条边**画连续阴影带：
+/// 上边+左边整条暗影（灰，向内衰减）、下边+右边整条高光（白，向内衰减），
+/// 再叠一层极淡的"上暗下亮"环境渐变模拟 CSS 模糊尾部——凹槽轮廓完整连续，
+/// 宽输入框中段不会"隐身"。不用 drawShadow（真机硬边灰块），不用角→中心对角渐变
+/// （宽矩形只染到两角、中段与背景融合）。
 class InsetPainter extends CustomPainter {
   InsetPainter({
     required this.radius,
@@ -123,6 +125,16 @@ class InsetPainter extends CustomPainter {
   final Color lightColor;
   final Color fill;
 
+  Paint _edgePaint(Rect r, Alignment begin, Alignment end, Color c) {
+    return Paint()
+      ..shader = LinearGradient(
+        begin: begin,
+        end: end,
+        colors: [c, c.withOpacity(c.opacity * 0.35), c.withOpacity(0.0)],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(r);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
@@ -132,35 +144,51 @@ class InsetPainter extends CustomPainter {
     // 元素本体：与背景同色
     canvas.drawRRect(rrect, Paint()..color = fill);
 
-    // 内阴影带宽度（左上暗影 / 右下高光），随 offset+blur 缩放
-    final band = (offset + blur).clamp(2.0, size.shortestSide * 0.6);
+    // 阴影带深度：offset+blur，矮元素按比例收敛
+    final depth = (offset + blur).clamp(2.0, size.shortestSide * 0.9);
 
     canvas.save();
     canvas.clipRRect(rrect);
 
-    // 左上暗影：从左上边缘向内衰减到透明
+    // 环境层：整体上半略暗/下半略亮（模拟 CSS 模糊尾部渗到中心，增强凹槽辨识度）
     canvas.drawRect(
       rect,
       Paint()
         ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.center,
-          colors: [darkColor, darkColor.withOpacity(0.0)],
-          stops: [0.0, (band / (size.shortestSide * 0.75)).clamp(0.12, 0.9)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            darkColor.withOpacity(darkColor.opacity * 0.10),
+            const Color(0x00FFFFFF),
+            lightColor.withOpacity(lightColor.opacity * 0.16),
+          ],
+          stops: const [0.0, 0.5, 1.0],
         ).createShader(rect),
     );
 
-    // 右下高光：从右下边缘向内衰减到透明
+    // 下边+右边：整条高光带（先画）
+    final bottom = Rect.fromLTWH(0, size.height - depth, size.width, depth);
     canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.bottomRight,
-          end: Alignment.center,
-          colors: [lightColor, lightColor.withOpacity(0.0)],
-          stops: [0.0, (band / (size.shortestSide * 0.75)).clamp(0.12, 0.9)],
-        ).createShader(rect),
-    );
+        bottom,
+        _edgePaint(bottom, Alignment.bottomCenter, Alignment.topCenter,
+            lightColor));
+    final right = Rect.fromLTWH(size.width - depth, 0, depth, size.height);
+    canvas.drawRect(
+        right,
+        _edgePaint(right, Alignment.centerRight, Alignment.centerLeft,
+            lightColor));
+
+    // 上边+左边：整条暗影带（后画，压在上方，光源左上）
+    final top = Rect.fromLTWH(0, 0, size.width, depth);
+    canvas.drawRect(
+        top,
+        _edgePaint(top, Alignment.topCenter, Alignment.bottomCenter,
+            darkColor));
+    final left = Rect.fromLTWH(0, 0, depth, size.height);
+    canvas.drawRect(
+        left,
+        _edgePaint(left, Alignment.centerLeft, Alignment.centerRight,
+            darkColor));
 
     canvas.restore();
   }
