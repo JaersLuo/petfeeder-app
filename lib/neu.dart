@@ -102,9 +102,10 @@ List<BoxShadow> neuRaised({bool small = false}) => [
       ),
     ];
 
-/// 凹陷双内阴影 painter（等效 CSS inset box-shadow）：
-/// saveLayer 内把同一圆角形状分别向左上/右下偏移后画外阴影，
-/// 再用 dstIn 把图层裁回形状内部 —— 只剩从边缘渗入的阴影对。
+/// 凹陷双内阴影 painter（等效 CSS inset box-shadow，真机柔和无硬边）。
+/// 原理：先铺与背景同色的本体，再在圆角裁剪内叠两条"边缘→中心"的线性渐变：
+/// 左上叠暗影（灰，向内衰减）、右下叠高光（白，向内衰减），形成内凹材质。
+/// 不用 drawShadow（物理投影在真机会渲染成硬边灰块+白条）。
 class InsetPainter extends CustomPainter {
   InsetPainter({
     required this.radius,
@@ -125,24 +126,42 @@ class InsetPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
-    final inner = Path()..addRRect(rrect);
+    final r = radius.clamp(0.0, size.shortestSide / 2);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(r));
 
     // 元素本体：与背景同色
     canvas.drawRRect(rrect, Paint()..color = fill);
 
-    // 阴影层：偏移形状的外阴影，dstIn 裁到形状内部
-    canvas.saveLayer(rect, Paint());
-    canvas.drawShadow(
-        inner.shift(Offset(offset, offset)), darkColor, blur / 2, false);
-    canvas.drawShadow(
-        inner.shift(Offset(-offset, -offset)), lightColor, blur / 2, false);
-    canvas.drawPath(
-      inner,
+    // 内阴影带宽度（左上暗影 / 右下高光），随 offset+blur 缩放
+    final band = (offset + blur).clamp(2.0, size.shortestSide * 0.6);
+
+    canvas.save();
+    canvas.clipRRect(rrect);
+
+    // 左上暗影：从左上边缘向内衰减到透明
+    canvas.drawRect(
+      rect,
       Paint()
-        ..blendMode = BlendMode.dstIn
-        ..color = const Color(0xFF000000),
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.center,
+          colors: [darkColor, darkColor.withOpacity(0.0)],
+          stops: [0.0, (band / (size.shortestSide * 0.75)).clamp(0.12, 0.9)],
+        ).createShader(rect),
     );
+
+    // 右下高光：从右下边缘向内衰减到透明
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.bottomRight,
+          end: Alignment.center,
+          colors: [lightColor, lightColor.withOpacity(0.0)],
+          stops: [0.0, (band / (size.shortestSide * 0.75)).clamp(0.12, 0.9)],
+        ).createShader(rect),
+    );
+
     canvas.restore();
   }
 
@@ -152,6 +171,7 @@ class InsetPainter extends CustomPainter {
       oldDelegate.offset != offset ||
       oldDelegate.blur != blur ||
       oldDelegate.darkColor != darkColor ||
+      oldDelegate.lightColor != lightColor ||
       oldDelegate.fill != fill;
 }
 
@@ -465,8 +485,9 @@ class _NeuTextFieldState extends State<NeuTextField> {
   }
 }
 
-/// 滑条（缺粮下限）：凹陷轨道 + 凸起紫旋钮。
-class NeuSlider extends StatelessWidget {
+/// 滑条（缺粮下限）：自绘凹陷粗轨道(32高) + 凸起紫旋钮(24)，与网页 range 同款。
+/// 拖动期间仅滑条自身 setState 重绘，松手才回调上层，保证流畅不卡整页。
+class NeuSlider extends StatefulWidget {
   const NeuSlider({
     super.key,
     required this.value,
@@ -483,74 +504,89 @@ class NeuSlider extends StatelessWidget {
   final ValueChanged<double> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return SliderTheme(
-      data: SliderThemeData(
-        trackHeight: 8,
-        activeTrackColor: Neu.blurple.withOpacity(0.35),
-        inactiveTrackColor: Colors.transparent,
-        thumbColor: Neu.blurple,
-        overlayColor: Colors.transparent,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 12),
-        trackShape: const _InsetTrackShape(),
-      ),
-      child: Slider(
-        value: value,
-        min: min,
-        max: max,
-        divisions: divisions,
-        onChanged: onChanged,
-      ),
-    );
-  }
+  State<NeuSlider> createState() => _NeuSliderState();
 }
 
-class _InsetTrackShape extends SliderTrackShape {
-  const _InsetTrackShape();
+class _NeuSliderState extends State<NeuSlider> {
+  late double _v = widget.value;
+  bool _dragging = false;
+  static const double _trackH = 32;
+  static const double _knob = 24;
 
   @override
-  Rect getPreferredRect({
-    required RenderBox parentBox,
-    Offset offset = Offset.zero,
-    required SliderThemeData sliderTheme,
-    bool isEnabled = false,
-    bool isDiscrete = false,
-  }) {
-    final h = sliderTheme.trackHeight ?? 8;
-    return Rect.fromLTWH(offset.dx + 12,
-        offset.dy + (parentBox.size.height - h) / 2, parentBox.size.width - 24, h);
+  void didUpdateWidget(covariant NeuSlider old) {
+    super.didUpdateWidget(old);
+    if (!_dragging) _v = widget.value;
+  }
+
+  double _snap(double raw) {
+    final step = (widget.max - widget.min) / widget.divisions;
+    final snapped =
+        widget.min + ((raw - widget.min) / step).round() * step;
+    return snapped.clamp(widget.min, widget.max);
+  }
+
+  void _update(Offset local, double width) {
+    final usable = width - _knob;
+    final t = ((local.dx - _knob / 2) / usable).clamp(0.0, 1.0);
+    setState(() {
+      _v = _snap(widget.min + t * (widget.max - widget.min));
+      _dragging = true;
+    });
   }
 
   @override
-  void paint(
-    PaintingContext context,
-    Offset offset, {
-    required RenderBox parentBox,
-    required SliderThemeData sliderTheme,
-    required Animation<double> enableAnimation,
-    required TextDirection textDirection,
-    required Offset thumbCenter,
-    Offset? secondaryOffset,
-    bool isDiscrete = false,
-    bool isEnabled = false,
-  }) {
-    final rect = getPreferredRect(
-        parentBox: parentBox, offset: offset, sliderTheme: sliderTheme);
-    final canvas = context.canvas;
-    final painter = InsetPainter(radius: Neu.rPill, offset: 2, blur: 4);
-    canvas.save();
-    canvas.translate(rect.left, rect.top);
-    painter.paint(canvas, rect.size);
-    canvas.restore();
-    // 已选段淡紫
-    final active = Rect.fromLTRB(rect.left, rect.top,
-        thumbCenter.dx.clamp(rect.left, rect.right), rect.bottom);
-    if (active.width > 0) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(active, const Radius.circular(Neu.rPill)),
-        Paint()..color = Neu.blurple.withOpacity(0.35),
-      );
-    }
+  Widget build(BuildContext context) {
+    final t = ((_v - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
+    return SizedBox(
+      height: _trackH,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final w = c.maxWidth;
+          final knobX = _knob / 2 + t * (w - _knob);
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (d) => _update(d.localPosition, w),
+            onHorizontalDragUpdate: (d) => _update(d.localPosition, w),
+            onHorizontalDragEnd: (_) {
+              setState(() => _dragging = false);
+              widget.onChanged(_v);
+            },
+            onTapDown: (d) {
+              _update(d.localPosition, w);
+              widget.onChanged(_v);
+              setState(() => _dragging = false);
+            },
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // 凹陷轨道
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter:
+                        InsetPainter(radius: Neu.rBtn, offset: 2, blur: 4),
+                  ),
+                ),
+                // 凸起紫旋钮
+                Positioned(
+                  left: knobX - _knob / 2,
+                  top: (_trackH - _knob) / 2,
+                  width: _knob,
+                  height: _knob,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Neu.blurple,
+                      boxShadow: neuRaised(small: true),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -574,12 +610,10 @@ class CtlRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            SizedBox(
-              width: 96,
-              child: Text(name,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w500)),
-            ),
+            Text(name,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w500)),
+            const SizedBox(width: 12),
             Expanded(
               child: Align(alignment: Alignment.centerRight, child: control),
             ),
@@ -613,13 +647,16 @@ class NeuSegment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        for (var i = 0; i < _levels.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(child: _segButton(_levels[i])),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 224),
+      child: Row(
+        children: [
+          for (var i = 0; i < _levels.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(child: _segButton(_levels[i])),
+          ],
         ],
-      ],
+      ),
     );
   }
 
