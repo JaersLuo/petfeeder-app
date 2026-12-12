@@ -1,0 +1,47 @@
+# PetFeeder App —— 安卓 APK 云端构建（课设演示用）
+# 仓库根 = Flutter 工程根（petfeeder_app/ 目录内容推到仓库根）。
+# release 包用 debug 签名（Flutter 模板默认），仅供课设演示，非上架用途。
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter (stable 3.24.5, 与本地开发版本一致)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Analyze & Test
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build release APK (debug 签名，课设演示)
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PetFeeder-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

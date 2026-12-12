@@ -1,0 +1,657 @@
+/// 新拟物（Neumorphism）设计系统 —— 严格按工作区 design.md 契约实现。
+/// 单一光源：左上白色高光 + 右下冷灰暗影；元素与背景同色 #e0e5ec；
+/// 凸起=双外阴影，凹陷=双内阴影（自绘 CustomPainter，不依赖第三方 neumorphic 包）。
+library;
+
+import 'package:flutter/material.dart';
+
+class Neu {
+  // ---- 色板（design.md Colors） ----
+  static const Color base = Color(0xFFE0E5EC);
+  static const Color shadowGrey = Color(0xFFB8BCC2);
+  static const Color highlight = Color(0xFFFFFFFF);
+  static const Color text = Color(0xFF3D4451);
+  static const Color muted = Color(0xFF8A919E);
+  static const Color blurple = Color(0xFF6D5DFC);
+  static const Color coral = Color(0xFFFF6B6B);
+  static const Color mint = Color(0xFF4ECDC4);
+
+  // ---- 圆角 ----
+  static const double rCard = 24;
+  static const double rBtn = 16;
+  static const double rPill = 999;
+
+  // ---- 阴影参数（Raised: 8,8,16 / Small: 4,4,8） ----
+  static const double bigOffset = 8;
+  static const double bigBlur = 16;
+  static const double smOffset = 4;
+  static const double smBlur = 8;
+
+  static ThemeData theme() {
+    final baseTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      scaffoldBackgroundColor: base,
+      colorScheme: const ColorScheme.light(
+        primary: blurple,
+        secondary: mint,
+        error: coral,
+        surface: base,
+        onSurface: text,
+      ),
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      splashColor: Colors.transparent,
+    );
+    return baseTheme.copyWith(
+      textTheme: baseTheme.textTheme.apply(
+        bodyColor: text,
+        displayColor: text,
+        fontFamilyFallback: const [
+          'PingFang SC',
+          'Microsoft YaHei',
+          'Noto Sans CJK SC',
+          'sans-serif',
+        ],
+      ),
+      // 时间选择器等系统弹层同底色，避免破坏材质
+      dialogBackgroundColor: base,
+      timePickerTheme: TimePickerThemeData(
+        backgroundColor: base,
+        hourMinuteColor: base,
+        hourMinuteTextColor: text,
+        dialBackgroundColor: base,
+        dialHandColor: blurple,
+        entryModeIconColor: muted,
+        dayPeriodColor: base,
+        dayPeriodTextColor: text,
+        cancelButtonStyle: TextButton.styleFrom(foregroundColor: muted),
+        confirmButtonStyle: TextButton.styleFrom(foregroundColor: blurple),
+      ),
+    );
+  }
+
+  /// 小标签（12px/500/0.08em 字距/中灰）。
+  static Widget label(String s) => Text(
+        s,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.96, // 12 * 0.08
+          color: muted,
+        ),
+      );
+
+  static const TextStyle hintStyle =
+      TextStyle(fontSize: 12, color: muted, height: 1.5);
+}
+
+/// 凸起双外阴影（右下灰 + 左上白）。small=true 用 4/4/8（按钮级）。
+List<BoxShadow> neuRaised({bool small = false}) => [
+      BoxShadow(
+        color: Neu.shadowGrey,
+        offset: Offset(small ? Neu.smOffset : Neu.bigOffset,
+            small ? Neu.smOffset : Neu.bigOffset),
+        blurRadius: small ? Neu.smBlur : Neu.bigBlur,
+      ),
+      BoxShadow(
+        color: Neu.highlight,
+        offset: Offset(small ? -Neu.smOffset : -Neu.bigOffset,
+            small ? -Neu.smOffset : -Neu.bigOffset),
+        blurRadius: small ? Neu.smBlur : Neu.bigBlur,
+      ),
+    ];
+
+/// 凹陷双内阴影 painter（等效 CSS inset box-shadow）：
+/// saveLayer 内把同一圆角形状分别向左上/右下偏移后画外阴影，
+/// 再用 dstIn 把图层裁回形状内部 —— 只剩从边缘渗入的阴影对。
+class InsetPainter extends CustomPainter {
+  InsetPainter({
+    required this.radius,
+    this.offset = Neu.smOffset,
+    this.blur = Neu.smBlur,
+    this.darkColor = Neu.shadowGrey,
+    this.lightColor = Neu.highlight,
+    this.fill = Neu.base,
+  });
+
+  final double radius;
+  final double offset;
+  final double blur;
+  final Color darkColor;
+  final Color lightColor;
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final inner = Path()..addRRect(rrect);
+
+    // 元素本体：与背景同色
+    canvas.drawRRect(rrect, Paint()..color = fill);
+
+    // 阴影层：偏移形状的外阴影，dstIn 裁到形状内部
+    canvas.saveLayer(rect, Paint());
+    canvas.drawShadow(
+        inner.shift(Offset(offset, offset)), darkColor, blur / 2, false);
+    canvas.drawShadow(
+        inner.shift(Offset(-offset, -offset)), lightColor, blur / 2, false);
+    canvas.drawPath(
+      inner,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..color = const Color(0xFF000000),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant InsetPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.offset != offset ||
+      oldDelegate.blur != blur ||
+      oldDelegate.darkColor != darkColor ||
+      oldDelegate.fill != fill;
+}
+
+/// 凹陷容器（输入框/轨道/日志框/选中分段）。
+class NeuInset extends StatelessWidget {
+  const NeuInset({
+    super.key,
+    required this.child,
+    this.radius = Neu.rBtn,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    this.small = true,
+    this.focusTint = false,
+  });
+
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+  final bool small;
+  final bool focusTint; // 聚焦：阴影转紫 30%（design.md Recessed Input focus）
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: InsetPainter(
+        radius: radius,
+        offset: small ? Neu.smOffset : Neu.bigOffset,
+        blur: small ? Neu.smBlur : Neu.bigBlur,
+        darkColor: focusTint
+            ? Neu.blurple.withOpacity(0.3)
+            : Neu.shadowGrey,
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
+/// 凸起卡片（24 圆角，双外阴影 8/8/16，不换底色无边框）。
+class NeuCard extends StatelessWidget {
+  const NeuCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Neu.base,
+        borderRadius: BorderRadius.circular(Neu.rCard),
+        boxShadow: neuRaised(),
+      ),
+      padding: padding,
+      child: child,
+    );
+  }
+}
+
+/// 凸起按钮：按下翻凹陷（200ms ease-out）。primary=紫字 / danger=珊瑚字。
+class NeuButton extends StatefulWidget {
+  const NeuButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.primary = false,
+    this.danger = false,
+    this.big = false,
+    this.padding,
+    this.enabled = true,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool primary;
+  final bool danger;
+  final bool big; // 大按钮（立即喂食）
+  final EdgeInsetsGeometry? padding;
+  final bool enabled;
+
+  @override
+  State<NeuButton> createState() => _NeuButtonState();
+}
+
+class _NeuButtonState extends State<NeuButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = !widget.enabled
+        ? Neu.muted
+        : widget.danger
+            ? Neu.coral
+            : widget.primary
+                ? Neu.blurple
+                : Neu.text;
+    final pad = widget.padding ??
+        (widget.big
+            ? const EdgeInsets.symmetric(vertical: 18)
+            : const EdgeInsets.symmetric(horizontal: 16, vertical: 12));
+    final label = Center(
+      child: Text(
+        widget.label,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: widget.big ? 16 : 14,
+          fontWeight: widget.big ? FontWeight.w600 : FontWeight.w500,
+          color: color,
+        ),
+      ),
+    );
+    return GestureDetector(
+      onTapDown: widget.enabled ? (_) => setState(() => _pressed = true) : null,
+      onTapCancel:
+          widget.enabled ? () => setState(() => _pressed = false) : null,
+      onTapUp: widget.enabled ? (_) => setState(() => _pressed = false) : null,
+      onTap: widget.enabled ? widget.onTap : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: Neu.base,
+          borderRadius: BorderRadius.circular(Neu.rBtn),
+          boxShadow: _pressed ? const [] : neuRaised(small: true),
+        ),
+        child: _pressed
+            ? CustomPaint(
+                painter: InsetPainter(radius: Neu.rBtn),
+                child: Padding(padding: pad, child: label),
+              )
+            : Padding(padding: pad, child: label),
+      ),
+    );
+  }
+}
+
+/// 软开关：轨道凹陷 64x32、旋钮凸起 24、开启旋钮填紫（design.md Soft Toggle）。
+class NeuSwitch extends StatelessWidget {
+  const NeuSwitch({super.key, required this.value, required this.onToggle});
+
+  final bool value;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onToggle,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 64,
+        height: 32,
+        child: CustomPaint(
+          painter: InsetPainter(radius: Neu.rBtn),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: value ? Neu.blurple : Neu.base,
+                  boxShadow: neuRaised(small: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 状态胶囊（凹陷 999 圆角 + 圆点：灰=未连接/薄荷=已连接/珊瑚=错误）。
+class NeuPill extends StatelessWidget {
+  const NeuPill({super.key, required this.text, required this.dotColor});
+
+  final String text;
+  final Color dotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return NeuInset(
+      radius: Neu.rPill,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
+          ),
+          const SizedBox(width: 8),
+          Text(text,
+              style: const TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w500, color: Neu.muted)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 进度条：凹陷轨道 + 填充（薄荷/紫），圆角胶囊。
+class NeuBar extends StatelessWidget {
+  const NeuBar({super.key, required this.percent, this.mint = true});
+
+  final int percent; // 0~100
+  final bool mint;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 8,
+      child: CustomPaint(
+        painter: InsetPainter(radius: Neu.rPill, offset: 2, blur: 4),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Neu.rPill),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: (percent.clamp(0, 100)) / 100,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: mint ? Neu.mint : Neu.blurple,
+                  borderRadius: BorderRadius.circular(Neu.rPill),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 凹陷输入框（聚焦保持凹陷、阴影转紫 30%）。
+class NeuTextField extends StatefulWidget {
+  const NeuTextField({
+    super.key,
+    required this.controller,
+    this.hint,
+    this.obscure = false,
+    this.keyboardType,
+    this.suffix,
+  });
+
+  final TextEditingController controller;
+  final String? hint;
+  final bool obscure;
+  final TextInputType? keyboardType;
+  final Widget? suffix;
+
+  @override
+  State<NeuTextField> createState() => _NeuTextFieldState();
+}
+
+class _NeuTextFieldState extends State<NeuTextField> {
+  final FocusNode _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      setState(() => _focused = _focus.hasFocus);
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NeuInset(
+      focusTint: _focused,
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: widget.controller,
+              focusNode: _focus,
+              obscureText: widget.obscure,
+              keyboardType: widget.keyboardType,
+              style: const TextStyle(fontSize: 14, color: Neu.text),
+              cursorColor: Neu.blurple,
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                hintText: widget.hint,
+                hintStyle: const TextStyle(fontSize: 14, color: Neu.muted),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          if (widget.suffix != null) widget.suffix!,
+        ],
+      ),
+    );
+  }
+}
+
+/// 滑条（缺粮下限）：凹陷轨道 + 凸起紫旋钮。
+class NeuSlider extends StatelessWidget {
+  const NeuSlider({
+    super.key,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+  });
+
+  final double value;
+  final double min;
+  final double max;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SliderTheme(
+      data: SliderThemeData(
+        trackHeight: 8,
+        activeTrackColor: Neu.blurple.withOpacity(0.35),
+        inactiveTrackColor: Colors.transparent,
+        thumbColor: Neu.blurple,
+        overlayColor: Colors.transparent,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 12),
+        trackShape: const _InsetTrackShape(),
+      ),
+      child: Slider(
+        value: value,
+        min: min,
+        max: max,
+        divisions: divisions,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+class _InsetTrackShape extends SliderTrackShape {
+  const _InsetTrackShape();
+
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) {
+    final h = sliderTheme.trackHeight ?? 8;
+    return Rect.fromLTWH(offset.dx + 12,
+        offset.dy + (parentBox.size.height - h) / 2, parentBox.size.width - 24, h);
+  }
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+  }) {
+    final rect = getPreferredRect(
+        parentBox: parentBox, offset: offset, sliderTheme: sliderTheme);
+    final canvas = context.canvas;
+    final painter = InsetPainter(radius: Neu.rPill, offset: 2, blur: 4);
+    canvas.save();
+    canvas.translate(rect.left, rect.top);
+    painter.paint(canvas, rect.size);
+    canvas.restore();
+    // 已选段淡紫
+    final active = Rect.fromLTRB(rect.left, rect.top,
+        thumbCenter.dx.clamp(rect.left, rect.right), rect.bottom);
+    if (active.width > 0) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(active, const Radius.circular(Neu.rPill)),
+        Paint()..color = Neu.blurple.withOpacity(0.35),
+      );
+    }
+  }
+}
+
+/// 控制行：标签左 + 控件右 + 说明整行垫底（网页 ctl-row 三列网格同款）。
+class CtlRow extends StatelessWidget {
+  const CtlRow({
+    super.key,
+    required this.name,
+    required this.control,
+    this.hint,
+  });
+
+  final String name;
+  final Widget control;
+  final String? hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            SizedBox(
+              width: 96,
+              child: Text(name,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w500)),
+            ),
+            Expanded(
+              child: Align(alignment: Alignment.centerRight, child: control),
+            ),
+          ],
+        ),
+        if (hint != null) ...[
+          const SizedBox(height: 6),
+          Text(hint!, style: Neu.hintStyle),
+        ],
+      ],
+    );
+  }
+}
+
+/// 出粮量三档分段：选中=凹陷+紫字 600，未选=凸起。
+class NeuSegment extends StatelessWidget {
+  const NeuSegment({
+    super.key,
+    required this.selectedDeg,
+    required this.onSelect,
+  });
+
+  final int selectedDeg;
+  final ValueChanged<int> onSelect;
+
+  static const List<({int deg, String label})> _levels = [
+    (deg: 45, label: '一点点'),
+    (deg: 90, label: '刚好'),
+    (deg: 180, label: '管饱'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 0; i < _levels.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: _segButton(_levels[i])),
+        ],
+      ],
+    );
+  }
+
+  Widget _segButton(({int deg, String label}) level) {
+    final sel = level.deg == selectedDeg;
+    final labelWidget = Center(
+      child: Text(level.label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+            color: sel ? Neu.blurple : Neu.text,
+          )),
+    );
+    return GestureDetector(
+      onTap: () => onSelect(level.deg),
+      child: sel
+          ? CustomPaint(
+              painter: InsetPainter(radius: Neu.rBtn),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: labelWidget,
+              ),
+            )
+          : Container(
+              decoration: BoxDecoration(
+                color: Neu.base,
+                borderRadius: BorderRadius.circular(Neu.rBtn),
+                boxShadow: neuRaised(small: true),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: labelWidget,
+            ),
+    );
+  }
+}

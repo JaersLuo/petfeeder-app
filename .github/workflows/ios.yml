@@ -1,0 +1,43 @@
+# PetFeeder App —— iOS 未签名 IPA 云端构建
+# 仓库根 = Flutter 工程根（petfeeder_app/ 目录内容推到仓库根）。
+# 产物未签名：下载后用爱思助手/AltStore/Sideloadly 以个人 Apple ID 重签安装（7 天有效期）。
+# CI 不做任何签名/上传商店/需要 secrets 的步骤，零配置即可跑。
+name: iOS unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable 3.24.5, 与安卓工作流一致)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Build iOS release (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -r Runner-unsigned.ipa Payload
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: PetFeeder-ios-unsigned-ipa
+          path: Runner-unsigned.ipa
+          if-no-files-found: error

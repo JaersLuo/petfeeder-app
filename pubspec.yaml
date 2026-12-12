@@ -1,0 +1,26 @@
+name: petfeeder_app
+description: "PetFeeder 宠物定时喂食器手机 App（课设演示客户端，与固件 v1.5 同源 MQTT 协议）"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.4
+
+# 版本与 CI 锁定的 Flutter 3.24.5 / Dart 3.5.4 严格匹配：
+# mqtt_client 10.9+ 要求 Dart>=3.8；10.6~10.8 要求 path>=1.9.1 与 flutter_test 钉死的 1.9.0 冲突；
+# shared_preferences 2.5+ 要求 Dart>=3.11，均不可用。10.5.1 / 2.3.5 为实测可解析组合。
+dependencies:
+  flutter:
+    sdk: flutter
+  mqtt_client: 10.5.1
+  shared_preferences: 2.3.5
+  provider: 6.1.2
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
