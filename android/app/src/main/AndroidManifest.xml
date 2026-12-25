@@ -2,6 +2,16 @@
     <!-- MQTT over TCP 直连公网服务器需要网络权限（release 包必须在此声明；
          debug/profile 模板里的那份只对调试包生效） -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- v1.3 蓝牙遥控（flutter_blue_plus）：BLE 扫描/连接，不用于定位 -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
+    <!-- Android 12+ -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Android 11 及以下 -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="28"/>
     <application
         android:label="PetFeeder"
         android:name="${applicationName}"

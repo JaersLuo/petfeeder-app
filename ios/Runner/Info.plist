@@ -28,6 +28,9 @@
 	     ATS 只拦 HTTP 栈，不拦 MQTT TCP，无需 ATS 例外。 -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于发现并连接局域网内的宠物喂食器（当前默认直连公网服务器，不会扫描本地网络）。</string>
+	<!-- v1.3 蓝牙遥控：连接喂食器 BLE 以操作设备 OLED 设置界面 -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>用于连接宠物喂食器的蓝牙遥控，在手机端操作设备的 OLED 设置界面。</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

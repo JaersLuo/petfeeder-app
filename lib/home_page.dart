@@ -1,5 +1,5 @@
 /// 主页：单列卡片滚动，顺序与网页 v1.5 完全一致（§4 功能清单）。
-/// 顶栏 → 粮质量卡 → 实时数据卡 → 远程控制卡 → 定时与阈值卡 → 事件日志卡。
+/// 顶栏 → 粮质量卡 → 实时数据卡 → 远程控制卡 → 定时与阈值卡 → 蓝牙遥控卡 → 事件日志卡。
 library;
 
 import 'package:flutter/material.dart';
@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'app_model.dart';
 import 'neu.dart';
 import 'protocol.dart';
+import 'remote_card.dart';
 import 'settings_page.dart';
 
 class HomePage extends StatelessWidget {
@@ -32,6 +33,8 @@ class HomePage extends StatelessWidget {
               _controlCard(m),
               const SizedBox(height: 24),
               _scheduleCard(context, m),
+              const SizedBox(height: 24),
+              const RemoteCard(), // v1.3 蓝牙遥控（事件日志前）
               const SizedBox(height: 24),
               _logCard(m),
               const SizedBox(height: 32),

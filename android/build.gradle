@@ -16,3 +16,28 @@ subprojects {
 tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }
+
+// ---- 兼容旧式插件（v1.3 蓝牙遥控，2026-12-25 加）----
+// flutter_blue_plus_android 7.0.4 的 android/build.gradle 写了 flutter.compileSdkVersion，
+// 但 Flutter 3.24 的新式 Gradle 配置只在 :app 上创建 flutter 扩展，插件子工程里没有，
+// 构建会报 "Could not get unknown property 'flutter' for extension 'android'"。
+// 这里只给「脚本里用到 flutter.compileSdkVersion 这类写法、且自己没有应用 Flutter Gradle 插件」
+// 的插件子工程补一个同名属性，数值与 Flutter 3.24.5 默认值一致（flutter.groovy 的 FlutterExtension）。
+// 以后换用不依赖 flutter.* 的插件版本，或升级 Flutter 后默认值变了，再改/删这一段。
+subprojects { sub ->
+    if (sub.name != "app") {
+        def script = new File(sub.projectDir, "build.gradle")
+        if (script.exists()) {
+            def text = script.getText("UTF-8")
+            def usesFlutterExt = text =~ /(?<![\w.])flutter\.(compileSdkVersion|minSdkVersion|targetSdkVersion|ndkVersion)/
+            if (usesFlutterExt && !text.contains("dev.flutter.flutter-gradle-plugin")) {
+                sub.ext.flutter = [
+                    compileSdkVersion: 34,
+                    minSdkVersion   : 21,
+                    targetSdkVersion: 34,
+                    ndkVersion      : "23.1.7779620",
+                ]
+            }
+        }
+    }
+}

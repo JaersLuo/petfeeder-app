@@ -720,3 +720,72 @@ class NeuSegment extends StatelessWidget {
     );
   }
 }
+
+/// 圆形/胶囊凸起按钮：按下翻凹陷（与 NeuButton 同一套材质），用于遥控器方向键。
+/// 默认正圆（size）；给 width 则为胶囊。primary=紫字（OK 键）；enabled=false 时置灰且不可点。
+class NeuRoundButton extends StatefulWidget {
+  const NeuRoundButton({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.size = 56,
+    this.width,
+    this.enabled = true,
+    this.primary = false,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final double size; // 高度（正圆时也是直径）
+  final double? width; // 胶囊宽度；null=正圆
+  final bool enabled;
+  final bool primary;
+
+  @override
+  State<NeuRoundButton> createState() => _NeuRoundButtonState();
+}
+
+class _NeuRoundButtonState extends State<NeuRoundButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = widget.size / 2;
+    final color = !widget.enabled
+        ? Neu.muted
+        : widget.primary
+            ? Neu.blurple
+            : Neu.text;
+    final content = Center(
+      child: IconTheme.merge(
+        data: IconThemeData(size: widget.size * 0.5, color: color),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w600, color: color),
+          child: widget.child,
+        ),
+      ),
+    );
+    return GestureDetector(
+      onTapDown: widget.enabled ? (_) => setState(() => _pressed = true) : null,
+      onTapCancel:
+          widget.enabled ? () => setState(() => _pressed = false) : null,
+      onTapUp: widget.enabled ? (_) => setState(() => _pressed = false) : null,
+      onTap: widget.enabled ? widget.onTap : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        width: widget.width ?? widget.size,
+        height: widget.size,
+        decoration: BoxDecoration(
+          color: Neu.base,
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: _pressed ? const [] : neuRaised(small: true),
+        ),
+        child: _pressed
+            ? CustomPaint(painter: InsetPainter(radius: radius), child: content)
+            : content,
+      ),
+    );
+  }
+}

@@ -33,6 +33,12 @@ void main() {
     expect(find.text('刚好'), findsOneWidget);
     expect(find.text('管饱'), findsOneWidget);
     expect(find.text('下发并保存'), findsOneWidget);
+    // v1.3 蓝牙遥控卡（事件日志前）：未连接态 + 六键
+    expect(find.text('蓝牙遥控 · OLED 设置'), findsOneWidget);
+    expect(find.text('蓝牙未连接'), findsOneWidget);
+    expect(find.text('连接蓝牙'), findsOneWidget);
+    expect(find.text('OK'), findsOneWidget);
+    expect(find.text('返回'), findsOneWidget);
     // 无独立静音按钮（网页已删，App 也不做）
     expect(find.text('静音'), findsNothing);
   });
